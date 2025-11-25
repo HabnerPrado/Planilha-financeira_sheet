@@ -1,0 +1,243 @@
+function criarPlanilhaFinanceiraCompleta() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  
+  // 1. Criar as Abas (Se não existirem)
+  const nomesAbas = ["Configurações", "Lançamentos", "Dashboard", "Investimentos", "Fluxo de Caixa", "Previsão de Faturamento"];
+  nomesAbas.forEach(nome => {
+    if (!ss.getSheetByName(nome)) {
+      ss.insertSheet(nome);
+    }
+  });
+  
+  // Remover a "Página1" padrão se estiver vazia e não for usada
+  const sheetPadrao = ss.getSheetByName("Página1");
+  if (sheetPadrao) ss.deleteSheet(sheetPadrao);
+
+  // ==========================================
+  // ABA: CONFIGURAÇÕES
+  // ==========================================
+  const abaConfig = ss.getSheetByName("Configurações");
+  abaConfig.clear();
+  
+  // Cabeçalhos
+  abaConfig.getRange("A1:G1").setValues([
+    ["CATEGORIAS DESPESAS", "CATEGORIAS RECEITAS", "", "BANCOS/CONTAS", "", "IMPOSTOS", "ALÍQUOTA (%)"]
+  ]).setFontWeight("bold").setBackground("#4c1130").setFontColor("white");
+
+  // Dados Iniciais
+  const despesas = [["Salários e Encargos"], ["Aluguel"], ["Fornecedores"], ["Marketing"], ["Impostos"], ["Água/Luz/Net"], ["Manutenção"], ["Software/SaaS"], ["Outras Despesas"]];
+  const receitas = [["Vendas de Produtos"], ["Vendas de Serviços"], ["Comissões"], ["Outras Receitas"]];
+  const bancos = [["Caixa Físico"], ["Banco do Brasil"], ["Itaú"], ["Nubank"], ["Inter"]];
+  const impostos = [["Simples Nacional", 0.06], ["ISS", 0.025], ["PIS/COFINS", 0.0365]];
+
+  abaConfig.getRange(2, 1, despesas.length, 1).setValues(despesas);
+  abaConfig.getRange(2, 2, receitas.length, 1).setValues(receitas);
+  abaConfig.getRange(2, 4, bancos.length, 1).setValues(bancos);
+  abaConfig.getRange(2, 6, impostos.length, 2).setValues(impostos);
+
+  // Formatação
+  abaConfig.autoResizeColumns(1, 7);
+  abaConfig.setTabColor("#4c1130"); // Cor vinho para configurações
+
+  // ==========================================
+  // ABA: LANÇAMENTOS
+  // ==========================================
+  const abaLanc = ss.getSheetByName("Lançamentos");
+  abaLanc.clear();
+
+  // Cabeçalhos
+  const headersLanc = [["Data Vencimento", "Data Pagto", "Mês", "Tipo", "Descrição", "Categoria", "Banco", "Valor Previsto", "Valor Realizado", "Status", "Imposto Calc."]];
+  abaLanc.getRange("A1:K1").setValues(headersLanc).setFontWeight("bold").setBackground("#134f5c").setFontColor("white");
+  abaLanc.setFrozenRows(1);
+
+  // Fórmulas e Validação de Dados (Linhas 2 até 1000)
+  const numLinhas = 1000;
+  
+  // Fórmula Mês (Coluna C)
+  abaLanc.getRange(2, 3, numLinhas).setFormula('=IF(ISBLANK(A2); ""; TEXT(A2; "MMMM"))');
+  
+  // Fórmula Imposto (Coluna K)
+  abaLanc.getRange(2, 11, numLinhas).setFormula('=IF(D2="Receita"; I2*VLOOKUP("Simples Nacional";Configurações!F:G;2;0); 0)'); // Exemplo simplificado pegando Simples
+
+  // Validação: Tipo (Receita/Despesa)
+  const regraTipo = SpreadsheetApp.newDataValidation().requireValueInList(["Receita", "Despesa"]).build();
+  abaLanc.getRange(2, 4, numLinhas).setDataValidation(regraTipo);
+
+  // Validação: Status
+  const regraStatus = SpreadsheetApp.newDataValidation().requireValueInList(["Pendente", "Pago", "Recebido", "Atrasado"]).build();
+  abaLanc.getRange(2, 10, numLinhas).setDataValidation(regraStatus);
+
+  // Validação: Categoria
+  const regraBanco = SpreadsheetApp.newDataValidation().requireValueInRange(abaConfig.getRange("$D$2:$D$20")).build();
+  abaLanc.getRange(2, 7, numLinhas).setDataValidation(regraBanco);
+
+  // Formatação de Moeda
+  abaLanc.getRange("H2:I1000").setNumberFormat("R$ #,##0.00");
+  abaLanc.getRange("K2:K1000").setNumberFormat("R$ #,##0.00");
+  
+  // Formatação Condicional
+  const rules = abaLanc.getConditionalFormatRules();
+  
+  // Vermelho (Vencido)
+  rules.push(SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied('=AND($A2<TODAY(); $J2="Pendente"; $A2<>"")')
+    .setBackground("#f4cccc").setFontColor("#990000")
+    .setRanges([abaLanc.getRange("A2:K1000")])
+    .build());
+
+  // Amarelo (Atenção 5 dias)
+  rules.push(SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied('=AND($A2>=TODAY(); $A2<=TODAY()+5; $J2="Pendente"; $A2<>"")')
+    .setBackground("#fff2cc").setFontColor("#b45f06")
+    .setRanges([abaLanc.getRange("A2:K1000")])
+    .build());
+
+  // Verde (Pago/Recebido)
+  rules.push(SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied('=OR($J2="Pago"; $J2="Recebido")')
+    .setBackground("#d9ead3").setFontColor("#38761d")
+    .setRanges([abaLanc.getRange("A2:K1000")])
+    .build());
+
+  abaLanc.setConditionalFormatRules(rules);
+  abaLanc.setTabColor("#134f5c");
+
+  // ==========================================
+  // ABA: INVESTIMENTOS
+  // ==========================================
+  const abaInv = ss.getSheetByName("Investimentos");
+  abaInv.clear();
+  const headersInv = [["Data Aporte", "Tipo", "Instituição", "Valor Aporte", "Rentab. Mensal (%)", "Saldo Atual Estimado", "Lucro"]];
+  abaInv.getRange("A1:G1").setValues(headersInv).setFontWeight("bold").setBackground("#274e13").setFontColor("white");
+  
+  // Fórmulas Investimentos
+  abaInv.getRange(2, 6, 100).setFormula('=IF(A2="";""; D2*(1+E2/100)^((TODAY()-A2)/30))'); // Saldo Juros Compostos
+  abaInv.getRange(2, 7, 100).setFormula('=IF(A2="";""; F2-D2)'); // Lucro
+  
+  abaInv.getRange("D2:D100").setNumberFormat("R$ #,##0.00");
+  abaInv.getRange("F2:G100").setNumberFormat("R$ #,##0.00");
+  abaInv.getRange("E2:E100").setNumberFormat("0.00%");
+  abaInv.setTabColor("#274e13");
+
+  // ==========================================
+  // ABA: PREVISÃO DE FATURAMENTO (Startup)
+  // ==========================================
+  const abaPrev = ss.getSheetByName("Previsão de Faturamento");
+  abaPrev.clear();
+
+  // Cabeçalhos focados em Metricas de Startup
+  const headersPrev = [["Mês", "Meta de Faturamento (R$)", "Faturamento Real (R$)", "Diferença", "% Atingido", "Crescimento Mensal (MoM)"]];
+  abaPrev.getRange("A1:F1").setValues(headersPrev).setFontWeight("bold").setBackground("#674ea7").setFontColor("white");
+  
+  // Meses
+  const mesesPrev = [["Janeiro"], ["Fevereiro"], ["Março"], ["Abril"], ["Maio"], ["Junho"], ["Julho"], ["Agosto"], ["Setembro"], ["Outubro"], ["Novembro"], ["Dezembro"]];
+  abaPrev.getRange("A2:A13").setValues(mesesPrev);
+
+  // Metas de Exemplo (Crescimento Progressivo típico de Startup)
+  const metasExemplo = [[10000], [15000], [20000], [30000], [45000], [60000], [80000], [100000], [150000], [200000], [250000], [350000]];
+  abaPrev.getRange("B2:B13").setValues(metasExemplo);
+
+  // Fórmulas Inteligentes
+  // 1. Puxa o Realizado somando apenas Receitas do mês correto da aba Lançamentos
+  abaPrev.getRange("C2:C13").setFormula('=IFERROR(SUMIFS(Lançamentos!$I:$I; Lançamentos!$C:$C; A2; Lançamentos!$D:$D; "Receita"); 0)');
+  
+  // 2. Diferença (Real - Meta)
+  abaPrev.getRange("D2:D13").setFormula('=C2-B2');
+  
+  // 3. % Atingido
+  abaPrev.getRange("E2:E13").setFormula('=IF(B2=0; 0; C2/B2)');
+
+  // 4. Crescimento MoM (Month over Month) - Quanto cresceu sobre o mês anterior
+  abaPrev.getRange("F3:F13").setFormula('=IFERROR((C3-C2)/C2; 0)');
+  abaPrev.getRange("F2").setValue(0); // Janeiro base 0
+
+  // Formatação
+  abaPrev.getRange("B2:D13").setNumberFormat("R$ #,##0.00");
+  abaPrev.getRange("E2:F13").setNumberFormat("0.00%");
+  
+  // Formatação Condicional para Metas
+  const rulesPrev = abaPrev.getConditionalFormatRules();
+  // Verde se bateu a meta (>100%)
+  rulesPrev.push(SpreadsheetApp.newConditionalFormatRule()
+    .whenNumberGreaterThan(0.99)
+    .setBackground("#d9ead3").setFontColor("#38761d")
+    .setRanges([abaPrev.getRange("E2:E13")])
+    .build());
+  // Vermelho se ficou abaixo de 80%
+  rulesPrev.push(SpreadsheetApp.newConditionalFormatRule()
+    .whenNumberLessThan(0.80)
+    .setBackground("#f4cccc").setFontColor("#990000")
+    .setRanges([abaPrev.getRange("E2:E13")])
+    .build());
+  abaPrev.setConditionalFormatRules(rulesPrev);
+
+  // Gráfico de Previsão vs Realizado
+  const chartPrev = abaPrev.newChart()
+    .setChartType(Charts.ChartType.COLUMN)
+    .addRange(abaPrev.getRange("A1:C13"))
+    .setPosition(2, 8, 0, 0) // Ao lado da tabela
+    .setOption('title', 'Traction: Meta vs Realizado')
+    .setOption('colors', ['#e69138', '#674ea7']) // Laranja (Meta) e Roxo (Real)
+    .setOption('width', 600)
+    .setOption('height', 350)
+    .build();
+  abaPrev.insertChart(chartPrev);
+  
+  abaPrev.setTabColor("#674ea7"); // Roxo Startup
+
+  // ==========================================
+  // ABA: DASHBOARD
+  // ==========================================
+  const abaDash = ss.getSheetByName("Dashboard");
+  abaDash.clear();
+  
+  // Estilo do Dashboard (Fundo Cinza Claro)
+  abaDash.getRange("A1:Z50").setBackground("#f3f3f3");
+
+  // Cards (KPIs)
+  const kpiLayout = [
+    ["FATURAMENTO ANUAL", "", "DESPESAS ANUAIS", "", "LUCRO LÍQUIDO"],
+    [0, "", 0, "", 0], // placeholders
+    ["", "", "", "", ""],
+    ["A PAGAR (7 DIAS)", "", "ATRASADAS", "", "FUTURO (A RECEBER)"]
+  ];
+  
+  abaDash.getRange("B2:F5").setValues(kpiLayout); // Ajuste simples de layout
+  
+  // Fórmulas dos Cards
+  abaDash.getRange("B3").setFormula('=SUMIF(Lançamentos!D:D; "Receita"; Lançamentos!I:I)');
+  abaDash.getRange("D3").setFormula('=SUMIF(Lançamentos!D:D; "Despesa"; Lançamentos!I:I)');
+  abaDash.getRange("F3").setFormula('=B3-D3');
+  
+  abaDash.getRange("B5").setFormula('=SUMIFS(Lançamentos!H:H; Lançamentos!A:A; ">="&TODAY(); Lançamentos!A:A; "<="&TODAY()+7; Lançamentos!J:J; "Pendente"; Lançamentos!D:D; "Despesa")');
+  abaDash.getRange("D5").setFormula('=SUMIFS(Lançamentos!H:H; Lançamentos!A:A; "<"&TODAY(); Lançamentos!J:J; "Pendente")');
+
+  // Formatação dos Cards
+  const cardsRange = abaDash.getRange("B2:F5");
+  cardsRange.setHorizontalAlignment("center");
+  abaDash.getRange("B2:F2").setFontWeight("bold").setFontSize(10).setFontColor("#666");
+  abaDash.getRange("B3:F3").setFontWeight("bold").setFontSize(14).setNumberFormat("R$ #,##0.00");
+  abaDash.getRange("B4:F4").setFontWeight("bold").setFontSize(10).setFontColor("#666"); // Linha 2 de titulos
+  abaDash.getRange("B5:F5").setFontWeight("bold").setFontSize(14).setNumberFormat("R$ #,##0.00");
+
+  // Tabela Auxiliar para Gráficos (Oculta ou lateral) - Mensal
+  abaDash.getRange("J2").setValue("Mês");
+  abaDash.getRange("K2").setValue("Receitas");
+  abaDash.getRange("L2").setValue("Despesas");
+  
+  const meses = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+  abaDash.getRange(3, 10, 12, 1).setValues(meses.map(m => [m]));
+  
+  // Fórmulas da Tabela Auxiliar
+  abaDash.getRange("K3:K14").setFormula('=SUMIFS(Lançamentos!$I:$I; Lançamentos!$C:$C; J3; Lançamentos!$D:$D; "Receita")');
+  abaDash.getRange("L3:L14").setFormula('=SUMIFS(Lançamentos!$I:$I; Lançamentos!$C:$C; J3; Lançamentos!$D:$D; "Despesa")');
+  
+  abaDash.getRange("J2:L14").setBorder(true, true, true, true, true, true);
+  
+  // Instrução Final
+  abaDash.getRange("B8").setValue("ℹ️ DICA: Selecione o intervalo J2:L14 e clique em Inserir > Gráfico para ver a evolução mensal.");
+  abaDash.setTabColor("#f1c232");
+
+  SpreadsheetApp.flush();
+  SpreadsheetApp.getUi().alert("✅ Planilha Financeira Startup Criada com Sucesso!");
+}
